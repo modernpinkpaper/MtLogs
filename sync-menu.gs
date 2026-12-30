@@ -86,24 +86,31 @@ function passToErika(sh, row) {
 }
 
 // Hide finished rows and non-Amazon orders on every tab. Show the others.
+// Works in groups of rows (fast), not one row at a time.
 function tidyAll() {
   var ss = SpreadsheetApp.getActive();
   WORK_TABS.concat([ERIKA_TAB]).forEach(function (name) {
     var sh = ss.getSheetByName(name);
     if (!sh) return;
-    var last = sh.getLastRow();
-    if (last < FIRST_DATA_ROW) return;
-    var n = last - FIRST_DATA_ROW + 1;
-    var vals = sh.getRange(FIRST_DATA_ROW, 1, n, 2).getValues();
-    for (var i = 0; i < n; i++) {
-      var status = String(vals[i][0]).trim().toLowerCase();
-      var order = String(vals[i][1]).trim();
+    var vals = sh.getRange(FIRST_DATA_ROW, 1, sh.getMaxRows() - FIRST_DATA_ROW + 1, 2).getValues();
+    var lastUsed = -1;
+    for (var i = 0; i < vals.length; i++) {
+      if (String(vals[i][0]).trim() || String(vals[i][1]).trim()) lastUsed = i;
+    }
+    if (lastUsed < 0) return;
+    var hideGroups = [], showGroups = [];
+    for (var j = 0; j <= lastUsed; j++) {
+      var status = String(vals[j][0]).trim().toLowerCase();
+      var order = String(vals[j][1]).trim();
       if (!status && !order) continue;
       var hide = (status === 'fixed' || status === 'dismiss' || status === 'pass to erika') ||
                  (order !== '' && !AMAZON.test(order));
-      var r = FIRST_DATA_ROW + i;
-      if (hide) sh.hideRows(r); else sh.showRows(r);
+      var list = hide ? hideGroups : showGroups;
+      var last = list[list.length - 1];
+      if (last && last[0] + last[1] === j) last[1]++; else list.push([j, 1]);
     }
+    hideGroups.forEach(function (g) { sh.hideRows(FIRST_DATA_ROW + g[0], g[1]); });
+    showGroups.forEach(function (g) { sh.showRows(FIRST_DATA_ROW + g[0], g[1]); });
   });
 }
 
