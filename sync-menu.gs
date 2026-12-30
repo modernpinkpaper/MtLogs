@@ -7,7 +7,8 @@
 //         (column R says which tab it came from), then hides the row here.
 //       - "fixed" or "dismiss": hides the row.
 //       - "please fix": shows the row again.
-//  3. Hides rows whose order number is NOT an Amazon order number (Etsy and Shopify orders).
+//  3. On the 4 review tabs, hides rows whose order number is NOT an Amazon order number
+//     (Etsy and Shopify orders). The 'Create Files Errors' and ERIKA tabs show all orders.
 //     Their Status stays "please fix".
 //  4. An hourly timer runs the tidy-up, so rows added by the nightly sync get hidden too.
 //
@@ -27,6 +28,7 @@ var WORK_TABS = [
   'YES ALERT, type diff fix',
   'YES ALERT, used indesign instead \uD83D\uDEA9'
 ];
+var ERRORS_TAB = 'Create Files Errors';   // shows ALL orders (Amazon, Etsy, Shopify)
 var AMAZON = /^\d{3}-\d{7}-\d{7}/;
 
 function onOpen() {
@@ -50,7 +52,7 @@ function onEdit(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
   var name = sh.getName();
-  var isWork = WORK_TABS.indexOf(name) >= 0;
+  var isWork = WORK_TABS.indexOf(name) >= 0 || name === ERRORS_TAB;
   if (!isWork && name !== ERIKA_TAB) return;
   if (e.range.getColumn() !== 1 || e.range.getRow() < FIRST_DATA_ROW) return;
   if (e.range.getNumRows() !== 1) return;
@@ -65,7 +67,7 @@ function onEdit(e) {
     sh.hideRows(row);
   } else if (status === 'please fix') {
     var order = String(sh.getRange(row, 2).getValue());
-    if (!order || AMAZON.test(order)) sh.showRows(row);
+    if (!order || AMAZON.test(order) || WORK_TABS.indexOf(name) < 0) sh.showRows(row);
   }
 }
 
@@ -89,7 +91,8 @@ function passToErika(sh, row) {
 // Works in groups of rows (fast), not one row at a time.
 function tidyAll() {
   var ss = SpreadsheetApp.getActive();
-  WORK_TABS.concat([ERIKA_TAB]).forEach(function (name) {
+  WORK_TABS.concat([ERRORS_TAB, ERIKA_TAB]).forEach(function (name) {
+    var hideNonAmazon = WORK_TABS.indexOf(name) >= 0;
     var sh = ss.getSheetByName(name);
     if (!sh) return;
     var vals = sh.getRange(FIRST_DATA_ROW, 1, sh.getMaxRows() - FIRST_DATA_ROW + 1, 2).getValues();
@@ -104,7 +107,7 @@ function tidyAll() {
       var order = String(vals[j][1]).trim();
       if (!status && !order) continue;
       var hide = (status === 'fixed' || status === 'dismiss' || status === 'pass to erika') ||
-                 (order !== '' && !AMAZON.test(order));
+                 (hideNonAmazon && order !== '' && !AMAZON.test(order));
       var list = hide ? hideGroups : showGroups;
       var last = list[list.length - 1];
       if (last && last[0] + last[1] === j) last[1]++; else list.push([j, 1]);
