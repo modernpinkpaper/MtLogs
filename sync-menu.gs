@@ -2,7 +2,8 @@
 //
 // What this does:
 //  1. Menu "MT Sync": "Sync now" (starts the Claude nightly task) and "Tidy rows now".
-//  2. When you pick a Status:
+//  2. When you pick a Status (on Erika's two tabs: finished rows hide only after a note is written,
+//     and column T records what changed and when):
 //       - "pass to erika": copies the row to the ERIKA tab as a new "please fix" line
 //         (column R says which tab it came from), then hides the row here.
 //       - "fixed" or "dismiss": hides the row.
@@ -47,22 +48,47 @@ function installTriggers() {
   SpreadsheetApp.getUi().alert('Done. The sheet will tidy itself every hour.');
 }
 
+// Erika's two tabs need a note before a finished row is hidden.
+function isErikaTab(name) { return name === ERIKA_TAB || name === ERRORS_TAB; }
+function isDone(status) { return status === 'fixed' || status === 'dismiss' || status === 'not fixable'; }
+var LABELS = { 'fixed': 'Fixed', 'dismiss': 'Dismissed', 'not fixable': 'Not fixable', 'please fix': 'Please fix' };
+
 // Runs when someone edits a cell.
 function onEdit(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
   var name = sh.getName();
   var isWork = WORK_TABS.indexOf(name) >= 0 || name === ERRORS_TAB;
-  if (!isWork && name !== ERIKA_TAB) return;
-  if (e.range.getColumn() !== 1 || e.range.getRow() < FIRST_DATA_ROW) return;
-  if (e.range.getNumRows() !== 1) return;
-
+  var erika = isErikaTab(name);
+  if (!isWork && !erika) return;
+  if (e.range.getRow() < FIRST_DATA_ROW || e.range.getNumRows() !== 1) return;
   var row = e.range.getRow();
+  var col = e.range.getColumn();
+
+  // Notes column (S) on Erika's tabs: hide the row once a note is written on a finished row.
+  if (erika && col === 19) {
+    var st = String(sh.getRange(row, 1).getValue()).trim().toLowerCase();
+    if (isDone(st) && String(e.range.getValue()).trim() !== '') sh.hideRows(row);
+    return;
+  }
+  if (col !== 1) return;
+
   var status = String(e.range.getValue()).trim().toLowerCase();
 
-  if (status === 'pass to erika' && isWork) {
+  // Erika's tabs: write what changed + when into column T.
+  if (erika) {
+    var stamp = LABELS[status]
+      ? LABELS[status] + ' ' + Utilities.formatDate(new Date(), 'America/Chicago', 'M/d/yyyy h:mma')
+      : '';
+    sh.getRange(row, 20).setValue(stamp);
+  }
+
+  if (status === 'pass to erika' && isWork && !erika) {
     passToErika(sh, row);
     sh.hideRows(row);
+  } else if (erika && isDone(status)) {
+    // keep the row visible until the note is written (the notes cell shows red)
+    if (String(sh.getRange(row, 19).getValue()).trim() !== '') sh.hideRows(row);
   } else if (status === 'fixed' || status === 'dismiss') {
     sh.hideRows(row);
   } else if (status === 'please fix') {
@@ -95,7 +121,7 @@ function tidyAll() {
     var hideNonAmazon = WORK_TABS.indexOf(name) >= 0;
     var sh = ss.getSheetByName(name);
     if (!sh) return;
-    var vals = sh.getRange(FIRST_DATA_ROW, 1, sh.getMaxRows() - FIRST_DATA_ROW + 1, 2).getValues();
+    var vals = sh.getRange(FIRST_DATA_ROW, 1, sh.getMaxRows() - FIRST_DATA_ROW + 1, 19).getValues();
     var lastUsed = -1;
     for (var i = 0; i < vals.length; i++) {
       if (String(vals[i][0]).trim() || String(vals[i][1]).trim()) lastUsed = i;
@@ -106,8 +132,14 @@ function tidyAll() {
       var status = String(vals[j][0]).trim().toLowerCase();
       var order = String(vals[j][1]).trim();
       if (!status && !order) continue;
-      var hide = (status === 'fixed' || status === 'dismiss' || status === 'pass to erika') ||
-                 (hideNonAmazon && order !== '' && !AMAZON.test(order));
+      var hide;
+      if (isErikaTab(name)) {
+        // finished rows stay visible until a note is written
+        hide = isDone(status) && String(vals[j][18]).trim() !== '';
+      } else {
+        hide = (status === 'fixed' || status === 'dismiss' || status === 'pass to erika') ||
+               (hideNonAmazon && order !== '' && !AMAZON.test(order));
+      }
       var list = hide ? hideGroups : showGroups;
       var last = list[list.length - 1];
       if (last && last[0] + last[1] === j) last[1]++; else list.push([j, 1]);
