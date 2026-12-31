@@ -50,7 +50,7 @@ function installTriggers() {
   // nightly, after the sync (about 11:30 PM Central)
   ScriptApp.newTrigger('tidyErika').timeBased().atHour(23).nearMinute(30)
     .inTimezone('America/Chicago').everyDays(1).create();
-  SpreadsheetApp.getUi().alert('Done. Review tabs tidy every hour. Erika tabs tidy every night at about 11:30 PM.');
+  Logger.log('Done. Review tabs tidy every hour. Erika tabs tidy every night at about 11:30 PM.');
 }
 
 // Erika's two tabs need a note before a finished row is hidden.
